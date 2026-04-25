@@ -41,11 +41,18 @@ COPY --from=builder /install /usr/local
 
 COPY . .
 
-RUN mkdir -p /etc/eudiw/pid-issuer-dev/cert/ \
-             /etc/eudiw/pid-issuer-dev/privKey/
+# Railway: embed keys, certs, and config
+COPY railway/keys/ /app/railway/keys/
+COPY railway/certs/ /app/railway/certs/
+COPY railway/config_issuer_backend.yaml /app/railway/config_issuer_backend.yaml
+COPY railway/entrypoint.sh /app/railway/entrypoint.sh
+RUN chmod +x /app/railway/entrypoint.sh
+
+RUN mkdir -p /tmp/logs
 
 ENV FLASK_APP="app:create_app"
+ENV ISSUER_CONFIG_PATH="/app/railway/config_issuer_backend.yaml"
 
 EXPOSE 5000
 
-CMD ["flask", "run", "--host=0.0.0.0"]
+CMD ["/app/railway/entrypoint.sh"]
