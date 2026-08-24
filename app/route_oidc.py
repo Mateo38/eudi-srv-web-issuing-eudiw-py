@@ -1524,9 +1524,17 @@ def oidc_authorization():
     if not credentials_requested:
         return jsonify({"error": "invalid_request", "error_description": "no credential requested"}), 400
 
+    # Mirror preauth.py: age_verification credentials use "AV", everything else "FC"
+    country = "AV" if any(
+        c in ("eu.europa.ec.eudi.age_verification_mdoc",
+              "eu.europa.ec.eudi.age_verification_mdoc_passport")
+        for c in credentials_requested
+    ) else "FC"
+
     session_id = generate_unique_id()
     session_manager.add_session(
         session_id=session_id,
+        country=country,
         scope=scope,
         authorization_details=authorization_details,
         credentials_requested=credentials_requested,
