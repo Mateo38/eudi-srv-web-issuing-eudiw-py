@@ -23,6 +23,7 @@ Its main goal is to issue the PID and MDL in cbor/mdoc (ISO 18013-5 mdoc) and SD
 This route_oidc.py file is the blueprint for the route /oidc of the PID Issuer Web service.
 """
 import base64
+import hashlib
 import io
 import os
 import re
@@ -33,6 +34,8 @@ import logging
 from app.redirect_func import post_redirect_with_payload
 from app.misc import (
     generate_unique_id,
+    getAttributesForm,
+    getAttributesForm2,
     scope2details,
     vct2id,
     verify_jwt_with_x5c,
@@ -1326,6 +1329,309 @@ def testget():
         return response
     else:
         return request.args.get("code") """
+
+
+@oidc.route("/oidc/preauth_generate", methods=["POST"])
+def preauth_generate():
+    """Simulated authorization server endpoint for pre-authorized code generation."""
+    import random
+    session_id = generate_unique_id()
+    preauth_code = generate_unique_id()
+    tx_code = str(random.randint(10000, 99999))
+    return jsonify({
+        "session_id": session_id,
+        "preauth_code": preauth_code,
+        "tx_code": tx_code,
+    })
+
+
+@oidc.route("/oidc/token", methods=["POST"])
+def oidc_token():
+    """Token endpoint. Supports pre-authorized_code and authorization_code grants."""
+    from app import session_manager
+
+    grant_type = request.form.get("grant_type")
+
+    logger.info(f"Token request: grant_type={grant_type}")
+
+    if grant_type == "authorization_code":
+        return _handle_authorization_code_grant(session_manager)
+
+    if grant_type != "urn:ietf:params:oauth:grant-type:pre-authorized_code":
+        return jsonify({"error": "unsupported_grant_type"}), 400
+
+    pre_auth_code = request.form.get("pre-authorized_code")
+    tx_code_input = request.form.get("tx_code")
+
+    logger.info(f"Token request (pre-auth): pre_auth_code={pre_auth_code}, tx_code={tx_code_input}")
+
+    if not pre_auth_code:
+        return jsonify({"error": "invalid_request", "error_description": "pre-authorized_code required"}), 400
+
+    # Find session by pre_authorized_code
+    session_data = session_manager.get_session_by_preauth_code(pre_auth_code)
+
+    if not session_data:
+        logger.warning(f"Token request: unknown pre-authorized_code {pre_auth_code}")
+        return jsonify({"error": "invalid_grant", "error_description": "Unknown pre-authorized_code"}), 400
+
+    # Validate tx_code
+    if session_data.tx_code and str(tx_code_input) != str(session_data.tx_code):
+        logger.warning(f"Token request: invalid tx_code (expected={session_data.tx_code}, got={tx_code_input})")
+        return jsonify({"error": "invalid_grant", "error_description": "Invalid tx_code"}), 400
+
+    return _issue_access_token(session_data)
+
+
+def _issue_access_token(session_data):
+    """Generate access token + c_nonce, store on session, and return token response."""
+    access_token = generate_unique_id()
+    c_nonce = generate_unique_id()
+
+    session_data.access_token = access_token
+    session_data.c_nonce = c_nonce
+
+    logger.info(f"Token issued for session {session_data.session_id}, access_token={access_token[:8]}...")
+
+    token_response = {
+        "access_token": access_token,
+        "token_type": "Bearer",
+        "expires_in": 3600,
+        "c_nonce": c_nonce,
+        "c_nonce_expires_in": 3600,
+    }
+
+    if session_data.authorization_details:
+        token_response["authorization_details"] = session_data.authorization_details
+
+    resp = jsonify(token_response)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
+
+
+def _handle_authorization_code_grant(session_manager):
+    """Handle OAuth 2.0 Authorization Code grant with PKCE."""
+    code = request.form.get("code")
+    code_verifier = request.form.get("code_verifier")
+    redirect_uri = request.form.get("redirect_uri")
+
+    logger.info(f"Token request (auth-code): code={code}, has_verifier={bool(code_verifier)}")
+
+    if not code:
+        return jsonify({"error": "invalid_request", "error_description": "code required"}), 400
+
+    session_id = _auth_code_index.pop(code, None)
+    if not session_id:
+        return jsonify({"error": "invalid_grant", "error_description": "Unknown or already-used code"}), 400
+
+    session_data = session_manager.get_session(session_id=session_id)
+    if not session_data:
+        return jsonify({"error": "invalid_grant", "error_description": "Session not found"}), 400
+
+    stored_redirect_uri = getattr(session_data, "oauth_redirect_uri", None)
+    if stored_redirect_uri and redirect_uri and stored_redirect_uri != redirect_uri:
+        return jsonify({"error": "invalid_grant", "error_description": "redirect_uri mismatch"}), 400
+
+    code_challenge = getattr(session_data, "oauth_code_challenge", None)
+    if code_challenge:
+        if not code_verifier:
+            return jsonify({"error": "invalid_request", "error_description": "code_verifier required"}), 400
+        expected = base64.urlsafe_b64encode(
+            hashlib.sha256(code_verifier.encode("ascii")).digest()
+        ).rstrip(b"=").decode("ascii")
+        if expected != code_challenge:
+            logger.warning(f"PKCE mismatch: expected={code_challenge}, got={expected}")
+            return jsonify({"error": "invalid_grant", "error_description": "PKCE verification failed"}), 400
+
+    return _issue_access_token(session_data)
+
+
+# ---------------------------------------------------------------------------
+# OAuth 2.0 Authorization Code flow (with form-based user consent)
+# ---------------------------------------------------------------------------
+
+# In-memory index mapping authorization code -> session_id.
+# Cleaned when the code is exchanged at the token endpoint.
+_auth_code_index = {}
+
+
+def _parse_authorization_details(raw):
+    """Parse the authorization_details query param (JSON, possibly double-encoded)."""
+    if not raw:
+        return []
+    try:
+        decoded = urllib.parse.unquote(raw)
+        parsed = json.loads(decoded)
+        # Some clients double-encode. Handle both cases.
+        if isinstance(parsed, str):
+            parsed = json.loads(parsed)
+        return parsed if isinstance(parsed, list) else []
+    except (json.JSONDecodeError, ValueError) as e:
+        logger.warning(f"Invalid authorization_details: {e}")
+        return []
+
+
+def _credentials_from_request(scope, authorization_details):
+    """Extract the list of credential_configuration_ids from scope + authorization_details."""
+    creds = []
+    for cred in authorization_details or []:
+        cid = cred.get("credential_configuration_id")
+        if cid and cid not in creds:
+            creds.append(cid)
+        elif cred.get("vct"):
+            vid = vct2id(cred["vct"])
+            if vid and vid not in creds:
+                creds.append(vid)
+    if scope:
+        for token in scope.split():
+            if token != "openid" and token not in creds:
+                creds.append(token)
+    return creds
+
+
+@oidc.route("/oidc/authorization", methods=["GET"])
+def oidc_authorization():
+    """OAuth 2.0 Authorization endpoint. Redirects the user to the frontend form."""
+    from app import session_manager
+
+    response_type = request.args.get("response_type", "code")
+    client_id = request.args.get("client_id")
+    redirect_uri = request.args.get("redirect_uri")
+    state = request.args.get("state")
+    code_challenge = request.args.get("code_challenge")
+    code_challenge_method = request.args.get("code_challenge_method", "S256")
+    scope = request.args.get("scope")
+    authorization_details = _parse_authorization_details(
+        request.args.get("authorization_details")
+    )
+    frontend_id = request.args.get("frontend_id") or CONFIGURATION["frontend"]["default"]
+
+    logger.info(
+        f"Authorization request: client_id={client_id}, redirect_uri={redirect_uri}, "
+        f"response_type={response_type}, scope={scope}, "
+        f"authorization_details={authorization_details}"
+    )
+
+    if response_type != "code":
+        return jsonify({"error": "unsupported_response_type"}), 400
+    if not redirect_uri:
+        return jsonify({"error": "invalid_request", "error_description": "redirect_uri required"}), 400
+    if code_challenge and code_challenge_method != "S256":
+        return jsonify({"error": "invalid_request", "error_description": "only S256 PKCE supported"}), 400
+
+    credentials_requested = _credentials_from_request(scope, authorization_details)
+    if not credentials_requested:
+        return jsonify({"error": "invalid_request", "error_description": "no credential requested"}), 400
+
+    session_id = generate_unique_id()
+    session_manager.add_session(
+        session_id=session_id,
+        scope=scope,
+        authorization_details=authorization_details,
+        credentials_requested=credentials_requested,
+        frontend_id=frontend_id,
+    )
+    sess = session_manager.get_session(session_id=session_id)
+    sess.oauth_client_id = client_id
+    sess.oauth_redirect_uri = redirect_uri
+    sess.oauth_state = state
+    sess.oauth_code_challenge = code_challenge
+
+    # Preserve session_id in the Flask cookie for the frontend redirect
+    session["session_id"] = session_id
+    session["frontend_id"] = frontend_id
+
+    mandatory_attributes = getAttributesForm(credentials_requested)
+    optional_attributes_raw = getAttributesForm2(credentials_requested)
+    optional_attributes = {
+        k: v for k, v in optional_attributes_raw.items() if k not in mandatory_attributes
+    }
+
+    target_url = CONFIGURATION["frontend"]["frontends_config"][frontend_id]["url"]
+
+    return post_redirect_with_payload(
+        target_url=f"{target_url}/display_form",
+        data_payload={
+            "mandatory_attributes": mandatory_attributes,
+            "optional_attributes": optional_attributes,
+            "redirect_url": f"{CONFIGURATION['service_url']}/oidc/authorization_complete",
+            "session_id": session_id,
+        },
+    )
+
+
+@oidc.route("/oidc/authorization_complete", methods=["POST"])
+def oidc_authorization_complete():
+    """Receives the completed form from the frontend, issues an auth code,
+    and redirects back to the wallet's redirect_uri."""
+    from app import session_manager
+    from app.route_dynamic import form_formatter
+
+    session_id = request.form.get("session_id") or session.get("session_id")
+    if not session_id:
+        return jsonify({"error": "invalid_request", "error_description": "session_id missing"}), 400
+
+    sess = session_manager.get_session(session_id=session_id)
+    if not sess:
+        return jsonify({"error": "invalid_request", "error_description": "session not found"}), 400
+
+    # Collect form fields (mirror /dynamic/form logic)
+    form_data = {}
+    for key in request.form.keys():
+        if key == "proceed" or key == "session_id":
+            continue
+        if key.endswith("[]"):
+            form_data[key[:-2]] = request.form.getlist(key)
+        else:
+            form_data[key] = request.form.get(key)
+
+    cleaned_data = form_formatter(form_data)
+    session_manager.update_user_data(session_id=session_id, user_data=cleaned_data)
+
+    # Generate authorization code, store mapping, redirect to wallet
+    code = generate_unique_id()
+    _auth_code_index[code] = session_id
+    sess.oauth_code = code
+
+    redirect_uri = getattr(sess, "oauth_redirect_uri", None)
+    state = getattr(sess, "oauth_state", None)
+    if not redirect_uri:
+        return jsonify({"error": "server_error", "error_description": "no redirect_uri on session"}), 500
+
+    params = {"code": code}
+    if state:
+        params["state"] = state
+    separator = "&" if "?" in redirect_uri else "?"
+    final_url = f"{redirect_uri}{separator}{urllib.parse.urlencode(params)}"
+
+    logger.info(f"Authorization complete for session {session_id}, redirecting to {final_url}")
+    return redirect(final_url, code=302)
+
+
+
+
+
+@oidc.route("/oidc/introspection", methods=["POST"])
+def oidc_introspection():
+    """Token introspection endpoint — validates access_token and returns session info."""
+    from app import session_manager
+
+    token = request.form.get("token")
+    if not token:
+        return jsonify({"active": False}), 200
+
+    # Find session by access_token
+    for sid, sess in list(session_manager._sessions.items()):
+        if getattr(sess, "access_token", None) == token:
+            return jsonify({
+                "active": True,
+                "username": sid,
+                "token_type": "Bearer",
+                "scope": sess.scope or "",
+            }), 200
+
+    return jsonify({"active": False}), 200
 
 
 IGNORE = ["cookie", "user-agent"]
