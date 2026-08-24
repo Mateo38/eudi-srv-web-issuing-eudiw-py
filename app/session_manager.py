@@ -235,6 +235,9 @@ class SessionManager:
             logger.info(
                 f"Added session with session_id: {session_id} (Expires: {expiry_time.isoformat()})"
             )
+        if pre_authorized_code:
+            with self._sessions_by_preauth_code_lock:
+                self._sessions_by_preauth_code[pre_authorized_code] = session_obj
         return session_obj
 
     def update_country(self, session_id: str, country: str):

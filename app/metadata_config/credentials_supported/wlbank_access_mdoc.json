@@ -1,0 +1,127 @@
+{
+  "com.wlbank.access_mdoc": {
+      "format": "mso_mdoc",
+      "doctype": "com.wlbank.access.1",
+      "scope": "com.wlbank.access_mdoc",
+      "cryptographic_binding_methods_supported": [
+        "jwk", "cose_key"
+      ],
+      "credential_signing_alg_values_supported": [
+        -7
+      ],
+      "proof_types_supported": {
+        "jwt": {
+          "proof_signing_alg_values_supported": [
+            "ES256"
+          ]
+        }
+      },
+      "credential_metadata": {
+      "display": [
+        {
+          "name": "WL Bank Access",
+          "locale": "en",
+          "logo": {
+            "uri": "https://eudi-issuer-frontend-production.up.railway.app/static/images/wlbank_logo.png",
+            "alt_text": "WL Bank Access Credential"
+          }
+        },
+        {
+          "name": "Accès WL Bank",
+          "locale": "fr",
+          "logo": {
+            "uri": "https://eudi-issuer-frontend-production.up.railway.app/static/images/wlbank_logo.png",
+            "alt_text": "Attestation d'accès WL Bank"
+          }
+        }
+      ],
+      "claims": [
+          {
+            "path":["com.wlbank.access.1","family_name"],
+            "mandatory": true,
+            "value_type":"string",
+            "source":"user",
+            "display": [
+              {
+                "name": "Family Name",
+                "locale": "en"
+              },
+              {
+                "name": "Nom de famille",
+                "locale": "fr"
+              }
+            ]
+          },
+          {
+            "path":["com.wlbank.access.1","given_name"],
+            "mandatory": true,
+            "value_type":"string",
+            "source":"user",
+            "display": [
+              {
+                "name": "Given Name",
+                "locale": "en"
+              },
+              {
+                "name": "Prénom",
+                "locale": "fr"
+              }
+            ]
+          },
+          {
+            "path":["com.wlbank.access.1","user_id"],
+            "mandatory": true,
+            "value_type":"string",
+            "source":"user",
+            "display": [
+              {
+                "name": "User ID",
+                "locale": "en"
+              },
+              {
+                "name": "Identifiant client",
+                "locale": "fr"
+              }
+            ]
+          },
+          {
+            "path":["com.wlbank.access.1","issuance_date"],
+            "mandatory": true,
+            "source":"issuer",
+            "display": [
+              {
+                "name": "Issuance Date",
+                "locale": "en"
+              },
+              {
+                "name": "Date d'émission",
+                "locale": "fr"
+              }
+            ]
+          },
+          {
+            "path":["com.wlbank.access.1","expiry_date"],
+            "mandatory": true,
+            "source":"issuer",
+            "display": [
+              {
+                "name": "Expiry Date",
+                "locale": "en"
+              },
+              {
+                "name": "Date d'expiration",
+                "locale": "fr"
+              }
+            ]
+          }
+      ]
+    },
+      "issuer_config":{
+            "issuing_authority":"WL Bank",
+            "organization_id":"WL Bank SA",
+            "validity":365,
+            "organization_name":"WL Bank",
+            "namespace": "com.wlbank.access.1"
+        }
+    }
+  }

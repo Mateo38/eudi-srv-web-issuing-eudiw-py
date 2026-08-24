@@ -54,6 +54,23 @@ preauth = Blueprint("preauth", __name__, url_prefix="/")
 CORS(preauth)  # enable CORS on the blue print
 logger = logging.getLogger(__name__)
 
+
+@preauth.before_request
+def restore_session_from_form():
+    """Restore session from form data when cookie is lost (cross-domain deployments)."""
+    if "session_id" not in session:
+        sid = (
+            request.form.get("session_id")
+            or request.form.get("user_id")
+            or request.args.get("session_id")
+        )
+        if sid:
+            session["session_id"] = sid
+            s = session_manager.get_session(session_id=sid)
+            if s and s.frontend_id:
+                session["frontend_id"] = s.frontend_id
+
+
 @preauth.route("/preauth", methods=["GET"])
 def preauthRed():
 

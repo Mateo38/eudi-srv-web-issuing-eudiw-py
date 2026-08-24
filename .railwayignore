@@ -1,0 +1,16 @@
+.git
+.github
+**/__pycache__
+**/*.pyc
+**/*.pyo
+.venv
+venv
+*.egg-info
+.env
+tests/
+support/
+images/
+api_docs/
+gitleaks/
+*.md
+!README.md

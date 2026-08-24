@@ -1,0 +1,86 @@
+# Railway deployment config for EUDIW Issuer Backend
+# URLs will be overridden by environment variables at startup via entrypoint.sh
+
+service_url: "https://eudi-issuer-production.up.railway.app"
+
+wallet_tester_url: "https://eudi-issuer-frontend-production.up.railway.app"
+
+revocation:
+  take_url: "https://eudi-issuer-production.up.railway.app/token_status_list/take"
+  set_url: "https://eudi-issuer-production.up.railway.app/token_status_list/set"
+  api_key: "railway-demo-secret"
+  enabled: false
+
+frontend:
+  default: "railway-frontend-001"
+
+  frontends_config:
+    "railway-frontend-001":
+      url: "https://eudi-issuer-frontend-production.up.railway.app"
+      metadata_signing_key_path: "/app/railway/keys/metadata_signing.key"
+      metadata_access_certificate_path: "/app/railway/certs/metadata_signing.crt"
+      metadata_signing_key_password: null
+
+authorization_server:
+  base_url: "https://eudi-issuer-production.up.railway.app/oidc"
+  user_verify_endpoint: "https://eudi-issuer-frontend-production.up.railway.app/oidc/verify/user"
+
+dynamic_presentation_url: "https://eudi-verifier-production.up.railway.app/ui/presentations"
+
+trust_validator:
+  url: "https://trust-validator.eudiw.dev/trust"
+  enabled: false
+
+oid4vp_scheme: "haip-vp://"
+credential_offer_scheme: "haip-vci://"
+
+logging:
+  backend_path: "/tmp/logs/issuer_backend.log"
+  log_level: "INFO"
+
+expiry:
+  revocation_code: 60
+  form: 60
+  session: 60
+
+keys:
+  nonce_path: "/app/railway/keys/nonce_rsa2048.pem"
+  credential_request_path: "/app/railway/keys/credential_request.pem"
+
+trusted_CAs_path: "/app/railway/certs/"
+
+credential_auth_methods:
+  PID_login:
+    - "eu.europa.ec.eudi.por_mdoc"
+    - "eu.europa.ec.eudi.iban_mdoc"
+
+  country_selection:
+    - "eu.europa.ec.eudi.pid_mdoc"
+    - "eu.europa.ec.eudi.pid_vc_sd_jwt"
+    - "eu.europa.ec.eudi.mdl_mdoc"
+    - "eu.europa.ec.eudi.loyalty_mdoc"
+    - "eu.europa.ec.eudi.photoid"
+    - "eu.europa.ec.eudi.por_mdoc"
+    - "eu.europa.ec.eudi.iban_mdoc"
+    - "com.wlbank.access_mdoc"
+
+countries:
+  FC:
+    name: "FormEU"
+    keys:
+      _default:
+        private_key_path: "/app/railway/keys/PID-DS-0002_FC.pem"
+        private_key_password: null
+        certificate_path: "/app/railway/certs/PID-DS-0002_FC_cert.der"
+
+    un_distinguishing_sign: "FC"
+
+    supported_credential_ids:
+      - "eu.europa.ec.eudi.pid_mdoc"
+      - "eu.europa.ec.eudi.pid_vc_sd_jwt"
+      - "eu.europa.ec.eudi.mdl_mdoc"
+      - "eu.europa.ec.eudi.loyalty_mdoc"
+      - "eu.europa.ec.eudi.photoid"
+      - "eu.europa.ec.eudi.por_mdoc"
+      - "eu.europa.ec.eudi.iban_mdoc"
+      - "com.wlbank.access_mdoc"

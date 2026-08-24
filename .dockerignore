@@ -9,3 +9,4 @@ venv
 .env
 *.md
 tests/
+!railway/**
