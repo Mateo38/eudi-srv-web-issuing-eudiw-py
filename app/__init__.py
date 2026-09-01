@@ -369,6 +369,13 @@ def setup_metadata():
         Dict[str, Any], replace_domain(oidc_metadata, old_domain, new_domain)
     )
 
+    # RFC 8414 requires the `issuer` field of the AS metadata to match the URL
+    # used to fetch it. The upstream template ships with "/oidc" appended in
+    # openid-configuration.json, but the metadata is actually served at the
+    # root well-known path — leaving that suffix in place makes strict wallets
+    # reject the discovery step. Force the value to the base service URL.
+    openid_metadata["issuer"] = new_domain
+
     logger.info("Setting up credential_request_encryption in oidc_metadata_clean")
     try:
         oidc_metadata_clean["credential_request_encryption"] = _build_credential_encryption_metadata(
